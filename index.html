@@ -8,7 +8,7 @@
 <style>
   html,body{margin:0;height:100%;font-family:system-ui,"Yu Gothic UI",sans-serif}
   #map{height:100%}
-  .panel{background:#fff;color:#222;padding:10px 12px;border-radius:8px;box-shadow:0 1px 6px #0004;font-size:13px;max-width:210px}
+  .panel{max-height:calc(100vh - 130px);overflow:auto;background:#fff;color:#222;padding:10px 12px;border-radius:8px;box-shadow:0 1px 6px #0004;font-size:13px;max-width:210px}
   .panel label{display:block;margin:3px 0;cursor:pointer}
   .panel small{display:block;margin-top:6px;color:#666;line-height:1.4}
   .dot{display:inline-block;width:11px;height:11px;margin:0 5px;border-radius:50%}
@@ -18,6 +18,7 @@
 <body>
 <div id="map"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="data/thermal.js"></script>
 <script>
 // 試作用データ：2026-12-16に公開資料と照合。位置はおおよそ（未照合）。
 const KINDS = {
@@ -25,7 +26,8 @@ const KINDS = {
   depot:   {label:"油槽所", color:"#2e8b3d"},
   lng:     {label:"火力（LNG・ガス）", color:"#1f77d0"},
   coal:    {label:"火力（石炭）", color:"#8c564b"},
-  oil:     {label:"火力（石油系）", color:"#e0521b"}
+  oil:     {label:"火力（石油系）", color:"#e0521b"},
+  mixed:   {label:"火力（副生ガスほか）", color:"#7a7a7a"}
 };
 const DATA = [
   ["refinery","出光 北海道製油所",42.62,141.70],
@@ -47,33 +49,10 @@ const DATA = [
   ["refinery","昭和四日市石油 四日市製油所",34.96,136.64],
   ["refinery","東亜石油 京浜製油所",35.51,139.73],
   ["refinery","大阪国際石油精製 千葉製油所",35.50,140.04],
-  ["oil","北海道電力 知内発電所",41.60,140.42],
-  ["oil","関西電力 御坊発電所",33.86,135.15],
-  ["coal","北海道電力 苫東厚真発電所",42.61,141.81],
-  ["coal","東北電力 原町火力発電所",37.66,141.02],
-  ["coal","JERA 常陸那珂火力発電所",36.44,140.61],
-  ["coal","JERA 碧南火力発電所",34.83,136.96],
-  ["coal","電源開発 橘湾火力発電所",33.86,134.65],
-  ["coal","九州電力 苓北発電所",32.49,130.03],
-  ["lng","東北電力 新仙台火力発電所",38.27,141.02],
-  ["lng","JERA 鹿島火力発電所",35.88,140.69],
-  ["lng","JERA 富津火力発電所",35.34,139.83],
-  ["lng","JERA 袖ケ浦火力発電所",35.47,139.99],
-  ["lng","JERA 横浜火力発電所",35.48,139.68],
-  ["lng","JERA 川越火力発電所",35.01,136.69],
-  ["lng","関西電力 姫路第二発電所",34.77,134.66],
-  ["lng","九州電力 新大分発電所",33.27,131.70]
 ].map(([kind,name,lat,lng]) => ({kind,name,lat,lng}));
 
 // 原油処理能力（バレル／日）：石油連盟「製油所の所在地と原油処理能力」2026年4月末現在
 const CAP = {"出光 北海道製油所":140000,"ENEOS 仙台製油所":145000,"鹿島石油 鹿島製油所":210100,"出光 千葉事業所":200000,"コスモ石油 千葉製油所":214000,"富士石油 袖ケ浦製油所":143000,"ENEOS 川崎製油所":249100,"ENEOS 根岸製油所":153000,"出光 愛知事業所":163000,"コスモ石油 四日市製油所":86000,"コスモ石油 堺製油所":100000,"ENEOS 水島製油所":350200,"ENEOS 麻里布製油所":128000,"太陽石油 四国事業所":138000,"ENEOS 大分製油所":136000,"ENEOS 堺製油所":141000,"昭和四日市石油 四日市製油所":225000,"東亜石油 京浜製油所":60000,"大阪国際石油精製 千葉製油所":129000};
-
-// 2026-12-16時点で確認した補足
-const NOTE = {
-  "関西電力 御坊発電所":"1号機は2026年6月に廃止。3号機は2027年3月末に休止予定",
-  "JERA 鹿島火力発電所":"1〜6号機は廃止。燃料は都市ガス",
-  "JERA 袖ケ浦火力発電所":"1号機は廃止。2号機は長期停止から再開準備中（再開は未確認）"
-};
 
 // 油槽所：各社の公開ページなどの住所を、国土地理院の住所検索で位置に変換（2026-12-16）
 // 4番目が1のものは地図・電話帳サイトなどが根拠で、現存の確度が低い
@@ -173,6 +152,45 @@ const refineries = DATA.filter(d => d.kind === "refinery");
 const layers = {};
 for (const k in KINDS) layers[k] = L.layerGroup().addTo(map);
 
+const thermal = [];
+const STATES = {op:"稼働中", plan:"建設・計画中", stop:"休止・廃止"};
+const shownStates = new Set(["op"]);
+const esc = v => String(v).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+for (const t of THERMAL) {
+  const name = t.ja || t.en;
+  const c = KINDS[t.kind].color;
+  const size = Math.round(Math.max(8, Math.sqrt(t.mw) * 0.35));
+  const look = t.state === "op" ? `background:${c};border:1.5px solid #fff`
+             : t.state === "plan" ? `background:${c}55;border:2px dashed ${c}` : `background:#fff;border:2px solid ${c}`;
+  const icon = L.divIcon({className:"", iconSize:[size,size],
+    html:`<div style="box-sizing:border-box;width:${size}px;height:${size}px;border-radius:50%;${look};box-shadow:0 0 3px #0006"></div>`});
+  const [near, m] = refineries
+    .map(r => [r, map.distance([t.lat,t.lng],[r.lat,r.lng])])
+    .sort((a,b) => a[1]-b[1])[0];
+  const units = t.units.map(([n,mw,st,start,ry]) =>
+    `${esc(n)}：${mw ?? "?"}MW ${st}${start ? "（"+start+"年"+(ry ? "〜"+ry+"年" : "〜")+"）" : ""}`).join("<br>");
+  const text = `<b>${esc(name)}</b>${t.ja ? "<br>"+esc(t.en) : ""}<br>${KINDS[t.kind].label}・${STATES[t.state]}
+    <br>出力：${t.mw.toLocaleString()}MW${t.owner ? "<br>所有："+esc(t.owner) : ""}
+    <br>最寄りの製油所：${near.name}（直線で約${Math.max(1,Math.round(m/1000))}km）
+    ${t.exact ? "" : "<br>位置はおおよそ"}${t.notes.map(x => "<br>※"+esc(x)).join("")}
+    <div style="max-height:120px;overflow:auto;margin-top:6px">${units}</div>
+    <small>出典：Global Energy Monitor（CC BY 4.0）を加工</small>`;
+  // 大きい印が小さい印を隠さないように重ね順を調整する
+  const marker = L.marker([t.lat,t.lng], {icon, alt:name, zIndexOffset: -t.mw})
+    .bindTooltip(esc(name), {direction:"top", offset:[0,-size/2]}).bindPopup(text, {maxWidth:280});
+  thermal.push({marker, ...t});
+}
+function showThermal() {
+  let n = 0, mw = 0;
+  for (const t of thermal) {
+    const on = shownStates.has(t.state);
+    on ? layers[t.kind].addLayer(t.marker) : layers[t.kind].removeLayer(t.marker);
+    if (on && map.hasLayer(layers[t.kind])) { n++; mw += t.mw; }
+  }
+  const el = document.getElementById("count");
+  if (el) el.textContent = `表示中の火力：${n}か所・${Math.round(mw/100)/10}GW`;
+}
+
 for (const d of DATA) {
   const c = KINDS[d.kind].color;
   const isRef = d.kind === "refinery";
@@ -189,7 +207,6 @@ for (const d of DATA) {
       .sort((a,b) => a[1]-b[1])[0];
     text += `<br>最寄りの製油所（掲載分）：${near.name}<br>直線で約${Math.max(1,Math.round(m/1000))}km`;
   }
-  if (NOTE[d.name]) text += `<br>${NOTE[d.name]}`;
   const brand = (isRef || d.kind === "depot") && BRANDS.find(b => b.match.test(d.name));
   const marker = L.marker([d.lat,d.lng],{icon: brand ? brandIcon(brand,isRef) : icon, alt:d.name}).bindTooltip(d.name,{direction:"top",offset:[0,-8]}).bindPopup(text).addTo(layers[d.kind]);
   if (brand) branded.push({marker,brand,isRef});
@@ -203,15 +220,18 @@ panel.onAdd = () => {
   const el = L.DomUtil.create("div","panel");
   el.innerHTML = "<b>表示する施設</b>" + Object.entries(KINDS).map(([k,v]) =>
     `<label><input type="checkbox" data-k="${k}" checked><span class="dot ${k==="refinery"||k==="depot"?"sq":""}" style="background:${v.color}"></span>${v.label}</label>`
-  ).join("") + "<small>会社の印（塗り＝製油所、白地＝油槽所）<br>" + BRANDS.map(b => `<b style="color:${b.color}">${b.letter}</b> ${b.label}`).join("　") + "</small><small>試作版：製油所は全19か所、油槽所（65件）と火力は一部のみ。2026年12月16日時点で確認。位置はおおよそです。油槽所の一部（19件）は地図サイトなどが根拠で、現存は未確認です。<br><a href='https://github.com/minnanosaiban/oil-power-map#readme'>出典と注意事項</a></small>";
+  ).join("") + "<small>会社の印（塗り＝製油所、白地＝油槽所）<br>" + BRANDS.map(b => `<b style="color:${b.color}">${b.letter}</b> ${b.label}`).join("　") + "</small><b>火力の状態</b>" + Object.entries(STATES).map(([k,v]) => `<label><input type="checkbox" data-state="${k}" ${k==="op"?"checked":""}> ${v}</label>`).join("") + "<div id='count'></div><small>火力の印の大きさは出力の目安です。</small><small>試作版（2026年12月16日時点）。油槽所の一部（19件）は地図サイトなどが根拠で、現存は未確認です。<br>火力：<a href='https://globalenergymonitor.org/'>Global Energy Monitor</a>（石炭 2026年7月版、石油・ガス 2026年8月版、<a href='https://creativecommons.org/licenses/by/4.0/deed.ja'>CC BY 4.0</a>）の日本分を抽出・集約し、一部を補正。正確性は保証しません。<br><a href='https://github.com/minnanosaiban/oil-power-map#readme'>出典と注意事項</a></small>";
   el.addEventListener("change", e => {
-    const layer = layers[e.target.dataset.k];
-    e.target.checked ? layer.addTo(map) : layer.remove();
+    const {k, state} = e.target.dataset;
+    if (state) e.target.checked ? shownStates.add(state) : shownStates.delete(state);
+    else e.target.checked ? layers[k].addTo(map) : layers[k].remove();
+    showThermal();
   });
   L.DomEvent.disableClickPropagation(el);
   return el;
 };
 panel.addTo(map);
+showThermal();
 
 for (const b of BRANDS) {
   const img = new Image();
