@@ -203,7 +203,7 @@ panel.onAdd = () => {
   const el = L.DomUtil.create("div","panel");
   el.innerHTML = "<b>表示する施設</b>" + Object.entries(KINDS).map(([k,v]) =>
     `<label><input type="checkbox" data-k="${k}" checked><span class="dot ${k==="refinery"||k==="depot"?"sq":""}" style="background:${v.color}"></span>${v.label}</label>`
-  ).join("") + "<small>会社の印（塗り＝製油所、白地＝油槽所）<br>" + BRANDS.map(b => `<b style="color:${b.color}">${b.letter}</b> ${b.label}`).join("　") + "</small><small>試作版：製油所は全19か所、油槽所（65件）と火力は一部のみ。2026年12月16日時点で確認。位置はおおよそです。油槽所の一部（19件）は地図サイトなどが根拠で、現存は未確認です。<br><a href="https://github.com/minnanosaiban/oil-power-map#readme">出典と注意事項</a></small>";
+  ).join("") + "<small>会社の印（塗り＝製油所、白地＝油槽所）<br>" + BRANDS.map(b => `<b style="color:${b.color}">${b.letter}</b> ${b.label}`).join("　") + "</small><small>試作版：製油所は全19か所、油槽所（65件）と火力は一部のみ。2026年12月16日時点で確認。位置はおおよそです。油槽所の一部（19件）は地図サイトなどが根拠で、現存は未確認です。<br><a href='https://github.com/minnanosaiban/oil-power-map#readme'>出典と注意事項</a></small>";
   el.addEventListener("change", e => {
     const layer = layers[e.target.dataset.k];
     e.target.checked ? layer.addTo(map) : layer.remove();
