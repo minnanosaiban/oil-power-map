@@ -11,6 +11,9 @@
   .panel{max-height:calc(100vh - 130px);overflow:auto;background:#fff;color:#222;padding:10px 12px;border-radius:8px;box-shadow:0 1px 6px #0004;font-size:13px;max-width:210px}
   .panel label{display:block;margin:3px 0;cursor:pointer}
   .panel small{display:block;margin-top:6px;color:#666;line-height:1.4}
+  #q{box-sizing:border-box;width:100%;margin-bottom:4px;padding:4px 6px;font:inherit}
+  #hits button{display:block;width:100%;text-align:left;border:0;background:none;padding:3px 4px;font:inherit;cursor:pointer}
+  #hits button:hover,#hits button:focus{background:#e8eef8}
   .dot{display:inline-block;width:11px;height:11px;margin:0 5px;border-radius:50%}
   .sq{border-radius:2px}
 </style>
@@ -218,11 +221,34 @@ map.fitBounds(DATA.filter(d => d.lat > 30).map(d => [d.lat,d.lng]), {padding:[30
 const panel = L.control({position:"topleft"});
 panel.onAdd = () => {
   const el = L.DomUtil.create("div","panel");
-  el.innerHTML = "<b>表示する施設</b>" + Object.entries(KINDS).map(([k,v]) =>
+  el.innerHTML = "<input id='q' type='search' placeholder='発電所名で検索' aria-label='発電所名で検索' autocomplete='off'><div id='hits'></div><b>表示する施設</b>" + Object.entries(KINDS).map(([k,v]) =>
     `<label><input type="checkbox" data-k="${k}" checked><span class="dot ${k==="refinery"||k==="depot"?"sq":""}" style="background:${v.color}"></span>${v.label}</label>`
   ).join("") + "<small>会社の印（塗り＝製油所、白地＝油槽所）<br>" + BRANDS.map(b => `<b style="color:${b.color}">${b.letter}</b> ${b.label}`).join("　") + "</small><b>火力の状態</b>" + Object.entries(STATES).map(([k,v]) => `<label><input type="checkbox" data-state="${k}" ${k==="op"?"checked":""}> ${v}</label>`).join("") + "<div id='count'></div><small>火力の印の大きさは出力の目安です。</small><small>試作版（2026年12月16日時点）。油槽所の一部（19件）は地図サイトなどが根拠で、現存は未確認です。<br>火力：<a href='https://globalenergymonitor.org/'>Global Energy Monitor</a>（石炭 2026年7月版、石油・ガス 2026年8月版、<a href='https://creativecommons.org/licenses/by/4.0/deed.ja'>CC BY 4.0</a>）の日本分を抽出・集約し、一部を補正。正確性は保証しません。<br><a href='https://github.com/minnanosaiban/oil-power-map#readme'>出典と注意事項</a></small>";
+  const q = el.querySelector("#q"), hits = el.querySelector("#hits");
+  // 全角・半角、大文字・小文字、「ケ」と「ヶ」の違いを無視して比べる
+  const norm = v => v.normalize("NFKC").toLowerCase().replace(/ヶ/g, "ケ").replace(/\s/g, "");
+  let found = [];
+  q.addEventListener("input", () => {
+    const word = norm(q.value);
+    found = word ? thermal.filter(t => norm(t.ja).includes(word) || norm(t.en).includes(word)).sort((a,b) => b.mw - a.mw) : [];
+    hits.innerHTML = found.slice(0,8).map((t,i) =>
+      `<button type="button" data-i="${i}">${esc(t.ja || t.en)}${t.state === "op" ? "" : "（"+STATES[t.state]+"）"}</button>`).join("")
+      + (found.length > 8 ? `<small>ほか${found.length-8}件</small>` : word && !found.length ? "<small>見つかりません</small>" : "");
+  });
+  // 選んだ発電所が非表示なら、状態と燃料のチェックを入れてから開く
+  const go = t => {
+    for (const box of el.querySelectorAll(`[data-state="${t.state}"], [data-k="${t.kind}"]`))
+      if (!box.checked) box.click();
+    map.setView([t.lat,t.lng], 12, {animate:false});
+    t.marker.openPopup();
+    hits.innerHTML = "";
+  };
+  hits.addEventListener("click", e => { const b = e.target.closest("button"); if (b) go(found[b.dataset.i]); });
+  q.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing && found.length) go(found[0]); });
+  L.DomEvent.disableScrollPropagation(el);
   el.addEventListener("change", e => {
     const {k, state} = e.target.dataset;
+    if (!k && !state) return;
     if (state) e.target.checked ? shownStates.add(state) : shownStates.delete(state);
     else e.target.checked ? layers[k].addTo(map) : layers[k].remove();
     showThermal();
