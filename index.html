@@ -22,6 +22,7 @@
 <div id="map"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="data/thermal.js"></script>
+<script src="data/names_ja.js"></script>
 <script>
 // 試作用データ：2026-12-16に公開資料と照合。位置はおおよそ（未照合）。
 const KINDS = {
@@ -160,6 +161,7 @@ const STATES = {op:"稼働中", plan:"建設・計画中", stop:"休止・廃止
 const shownStates = new Set(["op"]);
 const esc = v => String(v).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 for (const t of THERMAL) {
+  t.ja = t.ja || NAMES_JA[t.en] || "";
   const name = t.ja || t.en;
   const c = KINDS[t.kind].color;
   const size = Math.round(Math.max(8, Math.sqrt(t.mw) * 0.35));
