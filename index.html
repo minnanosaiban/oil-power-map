@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>製油所 × 火力発電所マップ（試作版）</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  html,body{margin:0;height:100%;font-family:system-ui,"Yu Gothic UI",sans-serif}
+  #map{height:100%}
+  .panel{background:#fff;color:#222;padding:10px 12px;border-radius:8px;box-shadow:0 1px 6px #0004;font-size:13px;max-width:210px}
+  .panel label{display:block;margin:3px 0;cursor:pointer}
+  .panel small{display:block;margin-top:6px;color:#666;line-height:1.4}
+  .dot{display:inline-block;width:11px;height:11px;margin:0 5px;border-radius:50%}
+  .sq{border-radius:2px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// 試作用データ：2026-12-16に公開資料と照合。位置はおおよそ（未照合）。
+const KINDS = {
+  refinery:{label:"製油所", color:"#222"},
+  depot:   {label:"油槽所", color:"#2e8b3d"},
+  lng:     {label:"火力（LNG・ガス）", color:"#1f77d0"},
+  coal:    {label:"火力（石炭）", color:"#8c564b"},
+  oil:     {label:"火力（石油系）", color:"#e0521b"}
+};
+const DATA = [
+  ["refinery","出光 北海道製油所",42.62,141.70],
+  ["refinery","ENEOS 仙台製油所",38.27,141.03],
+  ["refinery","鹿島石油 鹿島製油所",35.90,140.69],
+  ["refinery","出光 千葉事業所",35.47,140.02],
+  ["refinery","コスモ石油 千葉製油所",35.53,140.08],
+  ["refinery","富士石油 袖ケ浦製油所",35.45,139.98],
+  ["refinery","ENEOS 川崎製油所",35.52,139.76],
+  ["refinery","ENEOS 根岸製油所",35.40,139.64],
+  ["refinery","出光 愛知事業所",35.01,136.85],
+  ["refinery","コスモ石油 四日市製油所",34.95,136.63],
+  ["refinery","コスモ石油 堺製油所",34.57,135.43],
+  ["refinery","ENEOS 水島製油所",34.49,133.74],
+  ["refinery","ENEOS 麻里布製油所",34.17,132.23],
+  ["refinery","太陽石油 四国事業所",34.03,132.84],
+  ["refinery","ENEOS 大分製油所",33.26,131.68],
+  ["refinery","ENEOS 堺製油所",34.56,135.42],
+  ["refinery","昭和四日市石油 四日市製油所",34.96,136.64],
+  ["refinery","東亜石油 京浜製油所",35.51,139.73],
+  ["refinery","大阪国際石油精製 千葉製油所",35.50,140.04],
+  ["oil","北海道電力 知内発電所",41.60,140.42],
+  ["oil","関西電力 御坊発電所",33.86,135.15],
+  ["coal","北海道電力 苫東厚真発電所",42.61,141.81],
+  ["coal","東北電力 原町火力発電所",37.66,141.02],
+  ["coal","JERA 常陸那珂火力発電所",36.44,140.61],
+  ["coal","JERA 碧南火力発電所",34.83,136.96],
+  ["coal","電源開発 橘湾火力発電所",33.86,134.65],
+  ["coal","九州電力 苓北発電所",32.49,130.03],
+  ["lng","東北電力 新仙台火力発電所",38.27,141.02],
+  ["lng","JERA 鹿島火力発電所",35.88,140.69],
+  ["lng","JERA 富津火力発電所",35.34,139.83],
+  ["lng","JERA 袖ケ浦火力発電所",35.47,139.99],
+  ["lng","JERA 横浜火力発電所",35.48,139.68],
+  ["lng","JERA 川越火力発電所",35.01,136.69],
+  ["lng","関西電力 姫路第二発電所",34.77,134.66],
+  ["lng","九州電力 新大分発電所",33.27,131.70]
+].map(([kind,name,lat,lng]) => ({kind,name,lat,lng}));
+
+// 原油処理能力（バレル／日）：石油連盟「製油所の所在地と原油処理能力」2026年4月末現在
+const CAP = {"出光 北海道製油所":140000,"ENEOS 仙台製油所":145000,"鹿島石油 鹿島製油所":210100,"出光 千葉事業所":200000,"コスモ石油 千葉製油所":214000,"富士石油 袖ケ浦製油所":143000,"ENEOS 川崎製油所":249100,"ENEOS 根岸製油所":153000,"出光 愛知事業所":163000,"コスモ石油 四日市製油所":86000,"コスモ石油 堺製油所":100000,"ENEOS 水島製油所":350200,"ENEOS 麻里布製油所":128000,"太陽石油 四国事業所":138000,"ENEOS 大分製油所":136000,"ENEOS 堺製油所":141000,"昭和四日市石油 四日市製油所":225000,"東亜石油 京浜製油所":60000,"大阪国際石油精製 千葉製油所":129000};
+
+// 2026-12-16時点で確認した補足
+const NOTE = {
+  "関西電力 御坊発電所":"1号機は2026年6月に廃止。3号機は2027年3月末に休止予定",
+  "JERA 鹿島火力発電所":"1〜6号機は廃止。燃料は都市ガス",
+  "JERA 袖ケ浦火力発電所":"1号機は廃止。2号機は長期停止から再開準備中（再開は未確認）"
+};
+
+// 油槽所：各社の公開ページなどの住所を、国土地理院の住所検索で位置に変換（2026-12-16）
+// 4番目が1のものは地図・電話帳サイトなどが根拠で、現存の確度が低い
+const DEPOTS = [
+  ["東西オイルターミナル 釧路油槽所",42.99891,144.34384,0],
+  ["東西オイルターミナル 苫小牧油槽所",42.63141,141.64345,0],
+  ["東西オイルターミナル 青森油槽所",40.83281,140.73196,0],
+  ["東西オイルターミナル 八戸油槽所",40.54074,141.50929,0],
+  ["東西オイルターミナル 秋田油槽所",39.74208,140.06869,0],
+  ["東西オイルターミナル 酒田油槽所",38.92871,139.81149,0],
+  ["東西オイルターミナル 塩釜油槽所",38.31144,141.03816,0],
+  ["東西オイルターミナル 小名浜事業所",36.92919,140.84959,0],
+  ["東西オイルターミナル 川崎油槽所",35.51808,139.74205,0],
+  ["東西オイルターミナル 東新潟油槽所",37.98055,139.21625,0],
+  ["東西オイルターミナル 大井川油槽所",34.77976,138.28484,0],
+  ["東西オイルターミナル 金沢油槽所",36.61875,136.61208,0],
+  ["東西オイルターミナル 福井油槽所",36.20752,136.13721,0],
+  ["東西オイルターミナル 姫路油槽所",34.79463,134.68475,0],
+  ["東西オイルターミナル 広島油槽所",34.36319,132.51315,0],
+  ["東西オイルターミナル 境港油槽所",35.55069,133.26367,0],
+  ["東西オイルターミナル 北九州油槽所",33.91220,130.86801,0],
+  ["東西オイルターミナル 福岡事業所",33.60087,130.38029,0],
+  ["東西オイルターミナル 佐世保油槽所",33.15099,129.77586,0],
+  ["東西オイルターミナル 長崎油槽所",32.70907,129.84982,0],
+  ["東西オイルターミナル 八代油槽所",32.53715,130.56044,0],
+  ["東西オイルターミナル 日向油槽所",32.42727,131.63678,0],
+  ["東西オイルターミナル 鹿児島油槽所",31.49942,130.53169,0],
+  ["出光ターミナルネットワーク 新潟事業所",37.94915,139.07707,0],
+  ["出光ターミナルネットワーク 青森油槽所",40.86217,140.82834,0],
+  ["出光ターミナルネットワーク 八戸油槽所",40.54074,141.51329,0],
+  ["出光ターミナルネットワーク 松本油槽所",36.19643,137.96283,0],
+  ["出光ターミナルネットワーク 清水油槽所",35.03418,138.49849,0],
+  ["出光ターミナルネットワーク 福井油槽所",36.20752,136.14121,0],
+  ["出光ターミナルネットワーク 小倉油槽所",33.91220,130.87201,0],
+  ["出光ターミナルネットワーク 西戸崎油槽所",33.64496,130.35565,0],
+  ["出光ターミナルネットワーク 八代油槽所",32.53926,130.55447,0],
+  ["沖縄出光 沖縄油槽所",26.34980,127.95429,0],
+  ["コスモ石油 函館物流基地",41.82328,140.70082,0],
+  ["コスモ石油 坂出物流基地",34.35017,133.83217,0],
+  ["太陽石油 沖縄事業所",26.22501,127.77658,0],
+  ["キグナス石油 名古屋油槽所",35.05205,136.86780,0],
+  ["キグナス石油 金沢油槽所",36.61752,136.61336,0],
+  ["キグナス石油 高砂油槽所",34.76467,134.77716,0],
+  ["全農エネルギー 仙台石油基地",38.27749,141.02040,0],
+  ["全農エネルギー 新潟石油基地",38.00013,139.23196,0],
+  ["全農エネルギー 金沢石油基地",36.60920,136.60200,0],
+  ["全農エネルギー 唐津石油基地",33.47559,129.96046,0],
+  ["全農エネルギー 有明石油基地",33.00510,130.41719,0],
+  ["伊藤忠エネクス 江田島ターミナル",34.19841,132.48082,0],
+  ["伊藤忠エネクス 長崎ターミナル",32.70907,129.85382,0],
+  ["ENEOS 留萌油槽所",43.96572,141.64499,1],
+  ["ENEOS 秋田油槽所",39.76570,140.05914,1],
+  ["ENEOS 塩釜油槽所",38.31449,141.03938,1],
+  ["ENEOS 市川油槽所",35.68078,139.93694,1],
+  ["ENEOS 清水油槽所",35.03007,138.49498,1],
+  ["ENEOS 名古屋第2油槽所",35.05205,136.87180,1],
+  ["ENEOS 高松油槽所",34.35496,134.06027,1],
+  ["ENEOS 小松島油槽所",34.01328,134.59140,1],
+  ["ENEOS 福岡第1油槽所",33.59944,130.38020,1],
+  ["ENEOS 福岡第2油槽所",33.60377,130.37726,1],
+  ["ENEOS 宮崎油槽所",31.74234,131.47189,1],
+  ["出光興産 釧路油槽所",42.99891,144.34784,1],
+  ["出光興産 伏木油槽所",36.80078,137.05839,1],
+  ["出光興産 高松油槽所",34.35508,134.05881,1],
+  ["出光興産 鹿児島油槽所",31.49942,130.53569,1],
+  ["出光興産 長崎油槽所",32.72341,129.84351,1],
+  ["コスモ松山石油 油槽所",33.84871,132.70532,1],
+  ["壱岐油槽 油槽所",33.75702,129.66078,1],
+  ["宮崎石油基地",31.90768,131.46550,1]
+];
+DEPOTS.forEach(([name,lat,lng,sec]) => DATA.push({kind:"depot",name,lat,lng,sec}));
+
+const map = L.map("map").setView([36.2,137.0],6);
+L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png",{
+  maxZoom:18,
+  attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>'
+}).addTo(map);
+
+// 会社別の印。logos フォルダに画像（eneos.png など）を置くと、文字の代わりに表示する
+const BRANDS = [
+  {key:"eneos",    label:"ENEOS", letter:"E",  color:"#f08300", match:/ENEOS/},
+  {key:"idemitsu", label:"出光",  letter:"出", color:"#d7000f", match:/出光/},
+  {key:"cosmo",    label:"コスモ", letter:"コ", color:"#5b3fa8", match:/コスモ/}
+];
+function brandIcon(b, isRef) {
+  const style = isRef ? `background:${b.color};color:#fff;border:2px solid #fff`
+                      : `background:#fff;color:${b.color};border:2px solid ${b.color}`;
+  const inner = b.logo ? `<img src="${b.logo}" alt="" style="width:100%;height:100%;object-fit:contain">` : b.letter;
+  return L.divIcon({
+    className:"", iconSize:[20,20],
+    html:`<div style="width:16px;height:16px;${b.logo?`background:#fff;border:2px solid ${b.color}`:style};border-radius:3px;font:bold 11px/16px sans-serif;text-align:center;box-shadow:0 0 3px #0008">${inner}</div>`
+  });
+}
+const branded = [];
+
+const refineries = DATA.filter(d => d.kind === "refinery");
+const layers = {};
+for (const k in KINDS) layers[k] = L.layerGroup().addTo(map);
+
+for (const d of DATA) {
+  const c = KINDS[d.kind].color;
+  const isRef = d.kind === "refinery";
+  const icon = L.divIcon({
+    className:"", iconSize:[14,14],
+    html:`<div style="width:12px;height:12px;background:${c};border:1.5px solid #fff;border-radius:${isRef||d.kind==="depot"?"2px":"50%"};${d.kind==="depot"?"transform:rotate(45deg) scale(.8);":""}box-shadow:0 0 3px #0008"></div>`
+  });
+  let text = `<b>${d.name}</b><br>${KINDS[d.kind].label}`;
+  if (isRef) text += `<br>原油処理能力：${CAP[d.name].toLocaleString()}バレル／日`;
+  if (d.kind === "depot") text += d.sec ? "<br>根拠は地図サイトなど（現存の確度は低め）" : "<br>根拠は会社の公式ページ";
+  if (!isRef && d.kind !== "depot") {
+    const [near, m] = refineries
+      .map(r => [r, map.distance([d.lat,d.lng],[r.lat,r.lng])])
+      .sort((a,b) => a[1]-b[1])[0];
+    text += `<br>最寄りの製油所（掲載分）：${near.name}<br>直線で約${Math.max(1,Math.round(m/1000))}km`;
+  }
+  if (NOTE[d.name]) text += `<br>${NOTE[d.name]}`;
+  const brand = (isRef || d.kind === "depot") && BRANDS.find(b => b.match.test(d.name));
+  const marker = L.marker([d.lat,d.lng],{icon: brand ? brandIcon(brand,isRef) : icon, alt:d.name}).bindTooltip(d.name,{direction:"top",offset:[0,-8]}).bindPopup(text).addTo(layers[d.kind]);
+  if (brand) branded.push({marker,brand,isRef});
+}
+
+// 初期表示は沖縄を除く範囲にする（沖縄はスクロールで表示）
+map.fitBounds(DATA.filter(d => d.lat > 30).map(d => [d.lat,d.lng]), {padding:[30,30]});
+
+const panel = L.control({position:"topleft"});
+panel.onAdd = () => {
+  const el = L.DomUtil.create("div","panel");
+  el.innerHTML = "<b>表示する施設</b>" + Object.entries(KINDS).map(([k,v]) =>
+    `<label><input type="checkbox" data-k="${k}" checked><span class="dot ${k==="refinery"||k==="depot"?"sq":""}" style="background:${v.color}"></span>${v.label}</label>`
+  ).join("") + "<small>会社の印（塗り＝製油所、白地＝油槽所）<br>" + BRANDS.map(b => `<b style="color:${b.color}">${b.letter}</b> ${b.label}`).join("　") + "</small><small>試作版：製油所は全19か所、油槽所（65件）と火力は一部のみ。2026年12月16日時点で確認。位置はおおよそです。油槽所の一部（19件）は地図サイトなどが根拠で、現存は未確認です。<br><a href="https://github.com/minnanosaiban/oil-power-map#readme">出典と注意事項</a></small>";
+  el.addEventListener("change", e => {
+    const layer = layers[e.target.dataset.k];
+    e.target.checked ? layer.addTo(map) : layer.remove();
+  });
+  L.DomEvent.disableClickPropagation(el);
+  return el;
+};
+panel.addTo(map);
+
+for (const b of BRANDS) {
+  const img = new Image();
+  img.onload = () => {
+    b.logo = img.src;
+    branded.filter(x => x.brand === b).forEach(x => x.marker.setIcon(brandIcon(b,x.isRef)));
+  };
+  img.src = `logos/${b.key}.png`;
+}
+</script>
+</body>
+</html>
